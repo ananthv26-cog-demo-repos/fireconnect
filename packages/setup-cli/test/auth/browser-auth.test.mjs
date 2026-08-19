@@ -179,6 +179,17 @@ describe("device flow", () => {
     server.close();
   });
 
+  it("refuses cleartext http on a fireworks.ai subdomain", async () => {
+    const { server, url } = await startDeviceService(
+      [{ ok: true, body: { id_token: ID_TOKEN } }],
+      { verification_uri_complete: "http://takeover.fireworks.ai/device?code=ABCD-1234" },
+    );
+    const result = await signInViaDeviceFlow({ serviceUrl: url, openBrowser: true, sleep: noSleep });
+    assert.equal(result.ok, false);
+    assert.match(result.failure, /verification URL/);
+    server.close();
+  });
+
   it("refuses a non-http verification URL", async () => {
     const { server, url } = await startDeviceService(
       [{ ok: true, body: { id_token: ID_TOKEN } }],

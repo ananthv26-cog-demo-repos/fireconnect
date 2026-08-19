@@ -37,9 +37,11 @@ export const DEVICE_AUTH_URL = process.env.FIRECONNECT_DEVICE_AUTH_URL?.trim()
 
 /**
  * The device-auth response is remote input, so its verification URL is only
- * usable if it points back at the sign-in hosts we already trust — the device
- * service itself, the Cognito domain, or a fireworks.ai host. Anything else
- * (another origin, a non-http scheme) is dropped rather than opened or printed.
+ * usable if it points back at the sign-in hosts we already trust — an https
+ * fireworks.ai host, or the exact origin of the configured device service or
+ * Cognito domain (which is how the http://127.0.0.1 dev/test setups stay
+ * usable). Anything else — another origin, cleartext http on a fireworks.ai
+ * subdomain, a non-http scheme — is dropped rather than opened or printed.
  * @param {string} url
  * @param {string[]} trustedOrigins
  * @returns {boolean}
@@ -48,8 +50,8 @@ export function isTrustedVerificationUrl(url, trustedOrigins) {
   if (!isOpenableUrl(url)) {
     return false;
   }
-  const { host, origin } = new URL(url);
-  if (host === "fireworks.ai" || host.endsWith(".fireworks.ai")) {
+  const { hostname, origin, protocol } = new URL(url);
+  if (protocol === "https:" && (hostname === "fireworks.ai" || hostname.endsWith(".fireworks.ai"))) {
     return true;
   }
   return trustedOrigins.some((trusted) => {
