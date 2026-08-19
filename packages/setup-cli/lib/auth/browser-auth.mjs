@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { Buffer } from "node:buffer";
 import process from "node:process";
-import { link, openInBrowser } from "../ui/term.mjs";
+import { isOpenableUrl, link, openInBrowser } from "../ui/term.mjs";
 import { isRemoteContext } from "../config/remote-context.mjs";
 import { BRAND } from "../ui/tokens.mjs";
 
@@ -34,6 +34,34 @@ export const COGNITO_POOL_ID = process.env.FIRECONNECT_COGNITO_POOL_ID?.trim()
   || "us-west-2_feAWJl2Gd";
 export const DEVICE_AUTH_URL = process.env.FIRECONNECT_DEVICE_AUTH_URL?.trim()
   || "https://device-auth.fireworks.ai";
+
+/**
+ * The device-auth response is remote input, so its verification URL is only
+ * usable if it points back at the sign-in hosts we already trust — an https
+ * fireworks.ai host, or the exact origin of the configured device service or
+ * Cognito domain (which is how the http://127.0.0.1 dev/test setups stay
+ * usable). Anything else — another origin, cleartext http on a fireworks.ai
+ * subdomain, a non-http scheme — is dropped rather than opened or printed.
+ * @param {string} url
+ * @param {string[]} trustedOrigins
+ * @returns {boolean}
+ */
+export function isTrustedVerificationUrl(url, trustedOrigins) {
+  if (!isOpenableUrl(url)) {
+    return false;
+  }
+  const { hostname, origin, protocol } = new URL(url);
+  if (protocol === "https:" && (hostname === "fireworks.ai" || hostname.endsWith(".fireworks.ai"))) {
+    return true;
+  }
+  return trustedOrigins.some((trusted) => {
+    try {
+      return new URL(trusted).origin === origin;
+    } catch {
+      return false;
+    }
+  });
+}
 
 /** The exact redirect URI registered on the Cognito app client (root path, port 18000). */
 export const CALLBACK_URI = "http://localhost:18000";
@@ -310,6 +338,9 @@ export async function signInViaDeviceFlow({
   }
 
   const verifyUrl = init.verification_uri_complete || init.verification_uri;
+  if (!isTrustedVerificationUrl(verifyUrl, [serviceUrl, cognitoDomain])) {
+    return failed("Browser sign-in service returned an unexpected verification URL.");
+  }
   onStatus(`Your one-time code is  ${init.user_code}`);
   if (openBrowser && await openInBrowser(verifyUrl)) {
     onStatus("Opened your browser — approve the sign-in there (the code is pre-filled).");

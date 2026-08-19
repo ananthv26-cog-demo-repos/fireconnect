@@ -96,8 +96,12 @@ describe("grpc-web codec", () => {
 describe("device flow", () => {
   const noSleep = () => Promise.resolve();
 
-  /** Device-auth mock whose poll responses follow a script. */
-  function startDeviceService(pollScript) {
+  /**
+   * Device-auth mock whose poll responses follow a script. The verification
+   * URLs default to the service's own origin (what the real service returns);
+   * `verifyUrls` overrides them to model a hostile response.
+   */
+  function startDeviceService(pollScript, verifyUrls = null) {
     let polls = 0;
     return startServer((req, res) => {
       const url = new URL(req.url, "http://x");
@@ -108,12 +112,13 @@ describe("device flow", () => {
         res.end(JSON.stringify(step.body));
         return;
       }
+      const origin = `http://${req.headers.host}`;
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         device_code: "dev-code",
         user_code: "ABCD-1234",
-        verification_uri: "http://example.test/device",
-        verification_uri_complete: "http://example.test/device?code=ABCD-1234",
+        verification_uri: verifyUrls?.verification_uri ?? `${origin}/device`,
+        verification_uri_complete: verifyUrls?.verification_uri_complete ?? `${origin}/device?code=ABCD-1234`,
         interval: 1,
         expires_in: 300,
       }));
@@ -153,6 +158,46 @@ describe("device flow", () => {
     assert.equal(result.ok, false);
     assert.equal(result.fatal, false);
     assert.match(result.failure, /expired/);
+    server.close();
+  });
+
+  it("refuses a verification URL from an untrusted origin", async () => {
+    const { server, url } = await startDeviceService(
+      [{ ok: true, body: { id_token: ID_TOKEN } }],
+      { verification_uri_complete: "https://evil.test/device?code=ABCD-1234" },
+    );
+    const lines = [];
+    const result = await signInViaDeviceFlow({
+      serviceUrl: url,
+      openBrowser: true,
+      onStatus: (line) => lines.push(line),
+      sleep: noSleep,
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.failure, /verification URL/);
+    assert.ok(!lines.some((l) => l.includes("evil.test")), "never prints the hostile URL");
+    server.close();
+  });
+
+  it("refuses cleartext http on a fireworks.ai subdomain", async () => {
+    const { server, url } = await startDeviceService(
+      [{ ok: true, body: { id_token: ID_TOKEN } }],
+      { verification_uri_complete: "http://takeover.fireworks.ai/device?code=ABCD-1234" },
+    );
+    const result = await signInViaDeviceFlow({ serviceUrl: url, openBrowser: true, sleep: noSleep });
+    assert.equal(result.ok, false);
+    assert.match(result.failure, /verification URL/);
+    server.close();
+  });
+
+  it("refuses a non-http verification URL", async () => {
+    const { server, url } = await startDeviceService(
+      [{ ok: true, body: { id_token: ID_TOKEN } }],
+      { verification_uri_complete: "file:///etc/passwd" },
+    );
+    const result = await signInViaDeviceFlow({ serviceUrl: url, openBrowser: true, sleep: noSleep });
+    assert.equal(result.ok, false);
+    assert.match(result.failure, /verification URL/);
     server.close();
   });
 

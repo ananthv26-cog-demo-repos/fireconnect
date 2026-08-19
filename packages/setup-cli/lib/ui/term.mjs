@@ -13,16 +13,45 @@ export function withSpinner(text, work) {
 }
 
 /**
- * Open a URL with the platform opener.
+ * Only http(s) is ever worth handing to a platform opener: `file:` and custom
+ * protocol handlers turn an opener call into arbitrary local navigation. URLs
+ * reach here from remote services (the device-auth verification URL), so treat
+ * them as untrusted. Whitespace, quotes and control characters are rejected
+ * too — they are the tokens that let a single argv entry split apart again in
+ * the Windows command-line round trip.
+ * @param {unknown} url
+ * @returns {boolean}
+ */
+export function isOpenableUrl(url) {
+  if (typeof url !== "string" || /[\s"'`\\\u0000-\u001f\u007f]/.test(url)) {
+    return false;
+  }
+  let protocol;
+  try {
+    ({ protocol } = new URL(url));
+  } catch {
+    return false;
+  }
+  return protocol === "http:" || protocol === "https:";
+}
+
+/**
+ * Open a URL with the platform opener. Rejects anything that isn't a plain
+ * http(s) URL; on Windows the opener is url.dll's protocol handler rather than
+ * `cmd /c start`, so the URL is never parsed by a shell.
  * @param {string} url
  * @param {{ platform?: string, spawnFn?: typeof spawn, graceMs?: number }} [options]
  * @returns {Promise<boolean>}
  */
 export function openInBrowser(url, { platform = process.platform, spawnFn = spawn, graceMs = 1500 } = {}) {
+  if (!isOpenableUrl(url)) {
+    return Promise.resolve(false);
+  }
+
   const [command, args] = platform === "darwin"
     ? ["open", [url]]
     : platform === "win32"
-      ? ["cmd", ["/c", "start", "", url]]
+      ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
       : ["xdg-open", [url]];
 
   return new Promise((resolve) => {
