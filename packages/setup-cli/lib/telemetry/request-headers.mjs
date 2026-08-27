@@ -1,22 +1,20 @@
-import { HARNESS } from "../harness/id.mjs";
+import { HARNESS_TITLES } from "../harness/id.mjs";
 import { readLocalVersion } from "../system/version.mjs";
+
+export const FIRECONNECT_HARNESS_HEADER = "X-FireConnect-Harness";
+export const FIRECONNECT_VERSION_HEADER = "X-FireConnect-Version";
 
 export const FIRECONNECT_TELEMETRY_HEADER_NAMES = Object.freeze([
   "x-firerouter-harness",
   "x-title",
   "fireworks-use-case",
   "http-referer",
+  FIRECONNECT_HARNESS_HEADER.toLowerCase(),
+  FIRECONNECT_VERSION_HEADER.toLowerCase(),
 ]);
 
 const MANAGED_NAMES = new Set(FIRECONNECT_TELEMETRY_HEADER_NAMES);
 const VERSION_PATTERN = /\bv?(\d+\.\d+\.\d+)\b/;
-const HARNESS_TITLES = Object.freeze({
-  [HARNESS.CLAUDE]: "Claude Code",
-  [HARNESS.OPENCODE]: "OpenCode",
-  [HARNESS.CODEX]: "Codex",
-  [HARNESS.PI]: "Pi",
-  [HARNESS.VSCODE]: "VS Code Chat",
-});
 
 function normalizedVersion(value) {
   return String(value ?? "").match(VERSION_PATTERN)?.[1] ?? "";
@@ -35,6 +33,8 @@ export function buildFireconnectTelemetryHeaders(
   return {
     "X-Title": harnessTitle,
     "HTTP-Referer": `fireconnect/${versionLabel}`,
+    [FIRECONNECT_HARNESS_HEADER]: harnessId,
+    [FIRECONNECT_VERSION_HEADER]: safeFireconnectVersion || "unknown",
   };
 }
 
