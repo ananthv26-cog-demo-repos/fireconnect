@@ -8,6 +8,7 @@ import {
   formatClaudeUsageReportsSummaryDisplay,
   formatClaudeUsageSummaryDisplay,
 } from "./display.mjs";
+import { redactSecrets } from "../../../ui/sanitize.mjs";
 
 const DEFAULT_PRICE = {
   input: 1,
@@ -1087,6 +1088,10 @@ function sessionBannerLabel(report) {
 }
 
 function formatClaudeUsageVerboseReport(report) {
+  return redactSecrets(buildClaudeUsageVerboseReport(report));
+}
+
+function buildClaudeUsageVerboseReport(report) {
   if (report.rows.length === 0 && (report.subagents ?? []).length === 0) {
     return `No assistant entries found in ${report.path}`;
   }
