@@ -76,6 +76,7 @@ import {
   readProviderSettings,
   setHarnessEnabled,
   setHarnessState,
+  writeGlobalConfig,
 } from "../../config/global-config.mjs";
 import {
   MISSING_NEWAPI_BASE_URL_MESSAGE,
@@ -416,6 +417,11 @@ async function enableClaudeNewapiGateway(ctx, snapshot, newapiConfig) {
   const apiKey = assertNewapiApiKey(
     ctx.apiKeyFromFlag ? ctx.apiKey : newapiConfig.apiKey,
   );
+  // `--base-url`/`--api-key` overrides become the stored gateway settings, so
+  // the written endpoint and the configured one can't drift apart.
+  if (ctx.baseUrlFromFlag || ctx.apiKeyFromFlag) {
+    await writeGlobalConfig(ctx.home, { newapi: { baseUrl, apiKey } });
+  }
   const mapping = defaultClaudeModelMapping("fireworks");
 
   await prepareClaudeV09Baseline({ settingsPath, dataDir, intent: snapshot.intent });

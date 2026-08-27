@@ -130,6 +130,26 @@ describe("claude on/off/status with the configured newapi gateway", () => {
     });
   });
 
+  it("persists a --base-url override so status still reports the gateway", async () => {
+    await withHome(async (home) => {
+      assert.equal((await configureNewapi(home)).code, 0);
+
+      const on = await runFireconnect(
+        ["claude", "on", "--base-url", "http://gateway.internal:8080/v1"],
+        { HOME: home },
+      );
+      assert.equal(on.code, 0, on.stderr);
+      const settings = await readClaudeSettings(home);
+      assert.equal(settings.env.ANTHROPIC_BASE_URL, "http://gateway.internal:8080");
+
+      const config = JSON.parse(await readFile(globalConfigPath(home), "utf8"));
+      assert.equal(config.newapi.baseUrl, "http://gateway.internal:8080/v1");
+
+      const status = await runFireconnect(["claude", "status", "--json"], { HOME: home });
+      assert.equal(JSON.parse(status.stdout).provider, "newapi");
+    });
+  });
+
   it("refuses to route a harness that has no gateway support", async () => {
     await withHome(async (home) => {
       assert.equal((await configureNewapi(home)).code, 0);
