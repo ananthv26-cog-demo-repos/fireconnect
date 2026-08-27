@@ -5,6 +5,9 @@ export const MISSING_FIREWORKS_API_KEY_MESSAGE =
   + "Custom SSO:\n"
   + "  fireconnect login --account <account-id>";
 
+/** Key prefixes that mark a string as a secret: Fireworks, Fire Pass, Anthropic. */
+export const API_KEY_PREFIXES = ["fw_", "fpk_", "sk-ant-"];
+
 export function isFireworksShapedKey(key) {
   return typeof key === "string" && (key.startsWith("fw_") || key.startsWith("fpk_"));
 }

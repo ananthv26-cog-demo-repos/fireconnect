@@ -49,14 +49,16 @@ async function run() {
 }
 
 run().catch(async (err) => {
+  const { redactSecrets } = await import("../lib/ui/sanitize.mjs");
+  const message = redactSecrets(err.message);
   if (ensureCliDependencies()) {
     const { error } = await import("../lib/ui/index.mjs");
-    error(err.message);
+    error(message);
   } else {
-    process.stderr.write(`${err.message}\n`);
+    process.stderr.write(`${message}\n`);
   }
   if (process.env.FC_DEBUG) {
-    console.error(err.stack);
+    console.error(redactSecrets(err.stack));
   }
   process.exitCode = 1;
 });
