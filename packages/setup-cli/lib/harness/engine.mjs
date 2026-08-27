@@ -101,12 +101,18 @@ function resolveProfileFirerouterAvailability(profile, ctx, apiKey, keyType) {
 export async function engineOn(profile, ctx) {
   ensureHomeForHarness(ctx, profile.id);
 
-  if (profile.azure) {
-    const { provider, azure: azureConfig } = await readProviderSettings(ctx.home);
-    if (ctx.azure || provider === "azure") {
-      await engineAzureOn(profile, ctx, azureConfig);
-      return;
-    }
+  const { provider: configuredProvider, azure: azureConfig } = await readProviderSettings(ctx.home);
+  if (profile.azure && (ctx.azure || configuredProvider === "azure")) {
+    await engineAzureOn(profile, ctx, azureConfig);
+    return;
+  }
+  // Claude routes itself through the gateway in its own `on`; every other
+  // harness would silently fall back to the direct Fireworks gateway here.
+  if (configuredProvider === "newapi") {
+    throw new Error(
+      `${profile.label} does not support the new-api gateway yet — only Claude Code does. `
+        + "Run `fireconnect configure --provider fireworks` to route this harness directly.",
+    );
   }
 
   const paths = profile.paths(ctx);
@@ -286,7 +292,7 @@ export async function engineOff(profile, ctx) {
   if (typeof profile.providerStatus === "function") {
     try {
       const provider = await profile.providerStatus(ctx);
-      wasEnabled = provider === "fireworks" || provider === "azure";
+      wasEnabled = provider === "fireworks" || provider === "azure" || provider === "newapi";
     } catch {
       // Config unreadable (e.g. IDE DB locked): keep the flag-based value.
     }

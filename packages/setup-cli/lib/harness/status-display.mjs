@@ -1,5 +1,6 @@
 import { bold, dim, cyan, muted, yesNo } from "../ui.mjs";
 import { AZURE_PROVIDER_LABEL } from "../fireworks/azure-core.mjs";
+import { NEWAPI_PROVIDER_LABEL } from "../gateway/newapi-core.mjs";
 
 const HARNESS_LABELS = {
   claude: "Claude Code",
@@ -25,13 +26,16 @@ export function formatHarnessTitle(harnessId) {
   return bold(harnessId);
 }
 
-/** Provider is the transport/account boundary (fireworks, azure, custom, default, none). */
+/** Provider is the transport/account boundary (fireworks, azure, newapi, custom, default, none). */
 export function formatProvider(provider) {
   if (provider === "fireworks") {
     return cyan("Fireworks");
   }
   if (provider === "azure") {
     return AZURE_PROVIDER_LABEL;
+  }
+  if (provider === "newapi") {
+    return NEWAPI_PROVIDER_LABEL;
   }
   return provider ?? "(unset)";
 }
@@ -73,6 +77,7 @@ function formatAuthStatusValue(authMode, keyConfigured) {
 export function harnessConnectionFromProvider(provider) {
   return provider === "fireworks"
     || provider === "azure"
+    || provider === "newapi"
     || provider === "custom";
 }
 

@@ -38,7 +38,7 @@ export async function runStatusCommand(ctx) {
     if (!adapter || typeof adapter.providerStatus !== "function") return;
     try {
       const provider = await adapter.providerStatus({ ...ctx, home });
-      h.enabled = provider === "fireworks" || provider === "azure";
+      h.enabled = provider === "fireworks" || provider === "azure" || provider === "newapi";
     } catch {
       // A harness whose config can't be read (e.g. IDE SQLite locked) keeps the
       // flag-based value rather than failing the whole status command.
