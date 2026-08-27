@@ -32,6 +32,16 @@ describe("configure (provider / FireRouter setup)", () => {
     assert.match(result.stderr, /requires --provider azure/);
   });
 
+  it("lists every supported provider when one is unknown", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "fc-configure-provider-"));
+    const result = await runFireconnect(
+      ["configure", "--provider", "bedrock"],
+      { HOME: home, FIREWORKS_API_KEY: "" },
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /--provider must be one of: fireworks, azure, newapi/);
+  });
+
   it("prints guidance and exits 0 when nothing is configured", async () => {
     const home = await mkdtemp(path.join(os.tmpdir(), "fc-configure-noop-"));
     const result = await runFireconnect(["configure"], { HOME: home, FIREWORKS_API_KEY: "" });

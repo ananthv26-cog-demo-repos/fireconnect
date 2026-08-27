@@ -1,7 +1,10 @@
 import process from "node:process";
 import { dispatchHarnessCommand } from "../../harness/types.mjs";
 import { getHarness } from "../../harness/registry.mjs";
-import { persistGlobalAnthropicApiKey } from "../../config/global-config.mjs";
+import {
+  persistGlobalAnthropicApiKey,
+  readProviderSettings,
+} from "../../config/global-config.mjs";
 import { FILE_CONFIG_HARNESS_SET, HARNESS } from "../../harness/id.mjs";
 import { isFirerouterModel } from "../../fireworks/model-id.mjs";
 import { isAnthropicShapedKey } from "../../firerouter/core.mjs";
@@ -37,7 +40,7 @@ function validateHarnessOptions(route, ctx) {
   if (ctx.provider && !ctx.azure) {
     throw new Error(
       "--provider is configure-only. For a one-off harness switch, use --azure; "
-        + "to change the default, run: fireconnect configure --provider <fireworks|azure>",
+        + "to change the default, run: fireconnect configure --provider <fireworks|azure|newapi>",
     );
   }
   if (ctx.azure && harnessId === HARNESS.CLAUDE) {
@@ -176,8 +179,12 @@ export async function runHarnessCommand(route, ctx) {
   const home = ctx.home || process.env.HOME || "";
   let deferredClaudeApiKey = "";
   if (route.verb === "on" && home) {
-    const azureMode = ctx.azure === true || ctx.provider === "azure";
-    if (!azureMode && ctx.apiKeyFromFlag && ctx.apiKey?.trim()) {
+    // Gateway modes carry their own endpoint credential, which is not a
+    // Fireworks key and must never be shape-checked or stored as one.
+    const gatewayMode = ctx.azure === true
+      || ctx.provider === "azure"
+      || (await readProviderSettings(home)).provider === "newapi";
+    if (!gatewayMode && ctx.apiKeyFromFlag && ctx.apiKey?.trim()) {
       assertNoFireworksEnvForStorage();
       // Validate `--api-key` the same way `login` does — shape check then strict
       // verify — BEFORE persisting or enabling anything, so a typo or dead key
@@ -193,7 +200,7 @@ export async function runHarnessCommand(route, ctx) {
       } else {
         await persistApiKeyFromFlag(home, ctx.apiKey);
       }
-    } else if (!azureMode && process.env.FIREWORKS_API_KEY?.trim()) {
+    } else if (!gatewayMode && process.env.FIREWORKS_API_KEY?.trim()) {
       const envKey = assertFireworksKeyShape(process.env.FIREWORKS_API_KEY);
       if (FILE_CONFIG_HARNESS_SET.has(route.harnessId) && await canPersistApiKeyToKeychain(home)) {
         await persistApiKeyToKeychain(home, envKey);

@@ -73,9 +73,15 @@ import {
 } from "../../harness/context.mjs";
 import {
   isHarnessEnabled,
+  readProviderSettings,
   setHarnessEnabled,
   setHarnessState,
 } from "../../config/global-config.mjs";
+import {
+  MISSING_NEWAPI_BASE_URL_MESSAGE,
+  assertNewapiApiKey,
+  claudeBaseUrlFromNewapi,
+} from "../../gateway/newapi-core.mjs";
 import { HARNESS } from "../../harness/id.mjs";
 import {
   fireworksKeyFromCustomHeaders,
@@ -372,6 +378,70 @@ async function prepareClaudeV09Baseline({ settingsPath, dataDir, intent }) {
   await writeJson(settingsPath, baseline, { mode: 0o600 });
 }
 
+/**
+ * Provider for the active settings: the configured new-api gateway is reported
+ * as its own provider rather than as an anonymous `custom` endpoint.
+ * @param {import("../../harness/types.mjs").HarnessContext} ctx
+ * @param {Record<string, string>} env
+ */
+async function claudeProviderStatus(ctx, env) {
+  const { provider, newapi } = await readProviderSettings(ctx.home);
+  if (
+    provider === "newapi"
+    && newapi.baseUrl
+    && env.ANTHROPIC_BASE_URL === claudeBaseUrlFromNewapi(newapi.baseUrl)
+  ) {
+    return "newapi";
+  }
+  return providerStatusFromEnv(env);
+}
+
+/**
+ * `claude on` when the configured provider is a self-hosted new-api gateway:
+ * point Claude Code at the gateway with the gateway token instead of at the
+ * Fireworks gateway with a Fireworks key. The model slots stay on the Fireworks
+ * defaults — new-api relays them upstream over its Fireworks channel. `off`
+ * restores from the same raw-settings backup the Fireworks path writes.
+ *
+ * @param {import("../../harness/types.mjs").HarnessContext} ctx
+ * @param {{ settingsPath: string, dataDir: string, intent: object|null }} snapshot
+ * @param {{ baseUrl?: string, apiKey?: string }} newapiConfig
+ */
+async function enableClaudeNewapiGateway(ctx, snapshot, newapiConfig) {
+  const { settingsPath, dataDir } = snapshot;
+  const baseUrl = ctx.baseUrlFromFlag ? ctx.baseUrl : newapiConfig.baseUrl;
+  if (!baseUrl) {
+    throw new Error(MISSING_NEWAPI_BASE_URL_MESSAGE);
+  }
+  const apiKey = assertNewapiApiKey(
+    ctx.apiKeyFromFlag ? ctx.apiKey : newapiConfig.apiKey,
+  );
+  const mapping = defaultClaudeModelMapping("fireworks");
+
+  await prepareClaudeV09Baseline({ settingsPath, dataDir, intent: snapshot.intent });
+  await enableFireworksProvider({
+    settingsPath,
+    dataDir,
+    effectiveApiKey: apiKey,
+    baseUrl: claudeBaseUrlFromNewapi(baseUrl),
+    mapping,
+    // Claude Code authenticates to the gateway with x-api-key, which it takes
+    // from ANTHROPIC_API_KEY — so the gateway token goes there, not the sentinel.
+    anthropicKey: apiKey,
+    useApiKeySentinel: false,
+  });
+  await setHarnessState(ctx.home, HARNESS.CLAUDE, { enabled: true, provider: "newapi" });
+
+  await printHarnessOnSuccess({
+    label: "Claude Code",
+    restartHint: printClaudeModelActivationHint,
+    afterConnected: () => {
+      printNote(`Routing through the new-api gateway at ${baseUrl}.`);
+      printClaudeModelMapping(mapping);
+    },
+  });
+}
+
 export default defineHarnessProfile({
   id: HARNESS.CLAUDE,
   label: "Claude Code",
@@ -395,6 +465,11 @@ export default defineHarnessProfile({
     }
     const snapshot = await readClaudeActivationSnapshot(ctx);
     const { settingsPath, dataDir } = snapshot;
+    const { provider: configuredProvider, newapi } = await readProviderSettings(ctx.home);
+    if (configuredProvider === "newapi") {
+      await enableClaudeNewapiGateway(ctx, snapshot, newapi);
+      return;
+    }
     const fireworksKey = await claudeApiKeyForOn(ctx, snapshot);
     if (ctx.anthropicKeyFromFlag && !isAnthropicShapedKey(ctx.anthropicKey)) {
       throw new Error("--anthropic-api-key must be an Anthropic API key (sk-ant-...).");
@@ -654,7 +729,7 @@ export default defineHarnessProfile({
     ensureHomeForHarness(ctx, HARNESS.CLAUDE);
     const { settingsPath } = claudePathsFor(ctx);
     const settings = await readJsonIfExists(settingsPath);
-    return providerStatusFromEnv(settings.env ?? {});
+    return claudeProviderStatus(ctx, settings.env ?? {});
   },
 
   async status(ctx) {
@@ -672,7 +747,7 @@ export default defineHarnessProfile({
     const currentMapping = mappingFromSettings(settings);
     const payload = {
       harness: HARNESS.CLAUDE,
-      provider: providerStatusFromEnv(env),
+      provider: await claudeProviderStatus(ctx, env),
       baseUrl: env.ANTHROPIC_BASE_URL ?? null,
       hasAuthToken: auth.keyConfigured,
       authMode: auth.authMode,

@@ -6,6 +6,7 @@ import {
   isAzureApiKeyEnvRef,
   normalizeAzureBaseUrl,
 } from "../fireworks/azure-core.mjs";
+import { normalizeNewapiBaseUrl } from "../gateway/newapi-core.mjs";
 import { readJsonIfExists, writeJson } from "../io/json.mjs";
 import { isFireworksShapedKey } from "../keys/key-type.mjs";
 import { HARNESSES } from "../harness/id.mjs";
@@ -26,12 +27,12 @@ export const FIREWORKS_API_KEY_KEYCHAIN_REF = "{keychain:fireworks-api-key}";
  */
 export function isEnabledFireworksHarness(harnesses, harnessId) {
   const entry = harnesses[harnessId];
-  return entry?.enabled === true && entry?.provider !== "azure";
+  return entry?.enabled === true && entry?.provider !== "azure" && entry?.provider !== "newapi";
 }
 
 /** @typedef {{
  *   enabled: boolean,
- *   provider?: "fireworks"|"azure",
+ *   provider?: "fireworks"|"azure"|"newapi",
  *   profiles?: Record<string, unknown>,
  * }} HarnessConfigEntry */
 /** @typedef {Record<string, HarnessConfigEntry>} HarnessConfigMap */
@@ -106,6 +107,7 @@ export function listEnabledHarnesses(harnesses) {
 function normalizeHarnessEntry(entry) {
   if (entry && typeof entry === "object" && "enabled" in entry) {
     const provider = entry.provider === "azure" || entry.provider === "fireworks"
+      || entry.provider === "newapi"
       ? entry.provider
       : undefined;
     const profiles = entry.profiles && typeof entry.profiles === "object"
@@ -158,10 +160,28 @@ function normalizeAzureSettings(raw) {
 
 /**
  * @param {unknown} raw
- * @returns {"azure" | "fireworks"}
+ * @returns {{ baseUrl: string, apiKey: string }}
+ */
+function normalizeNewapiSettings(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { baseUrl: "", apiKey: "" };
+  }
+  const record = /** @type {Record<string, unknown>} */ (raw);
+  return {
+    baseUrl: typeof record.baseUrl === "string" ? normalizeNewapiBaseUrl(record.baseUrl) : "",
+    apiKey: typeof record.apiKey === "string" ? record.apiKey : "",
+  };
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {"azure" | "fireworks" | "newapi"}
  */
 function normalizeProvider(raw) {
-  return raw === "azure" ? "azure" : "fireworks";
+  if (raw === "azure") {
+    return "azure";
+  }
+  return raw === "newapi" ? "newapi" : "fireworks";
 }
 
 /**
@@ -191,6 +211,7 @@ export async function readGlobalConfig(home) {
     ssoAccountId: typeof existing.ssoAccountId === "string" ? existing.ssoAccountId : "",
     provider: normalizeProvider(existing.provider),
     azure: normalizeAzureSettings(existing.azure),
+    newapi: normalizeNewapiSettings(existing.newapi),
     harnesses: normalizeHarnessMap(existing.harnesses),
     _exists: Object.keys(existing).length > 0,
   };
@@ -209,6 +230,7 @@ export async function readProviderSettings(home) {
         ? (process.env[AZURE_API_KEY_ENV] ? AZURE_API_KEY_ENV_REF : "")
         : config.azure.apiKey,
     },
+    newapi: { ...config.newapi },
   };
 }
 
@@ -232,8 +254,9 @@ export async function persistGlobalAnthropicApiKey(home, anthropicApiKey) {
  *   apiKey?: string,
  *   anthropicApiKey?: string,
  *   ssoAccountId?: string,
- *   provider?: "azure" | "fireworks",
+ *   provider?: "azure" | "fireworks" | "newapi",
  *   azure?: { baseUrl?: string, apiKey?: string },
+ *   newapi?: { baseUrl?: string, apiKey?: string },
  *   harnesses?: HarnessConfigMap,
  * }} config
  */
@@ -241,6 +264,7 @@ export async function writeGlobalConfig(home, config) {
   const filePath = globalConfigPath(home);
   const existing = await readJsonIfExists(filePath);
   const existingAzure = normalizeAzureSettings(existing.azure);
+  const existingNewapi = normalizeNewapiSettings(existing.newapi);
   const apiKey = config.apiKey !== undefined ? config.apiKey : (existing.apiKey ?? "");
   const anthropicApiKey = config.anthropicApiKey !== undefined
     ? config.anthropicApiKey
@@ -259,6 +283,14 @@ export async function writeGlobalConfig(home, config) {
       apiKey: config.azure.apiKey !== undefined ? config.azure.apiKey : existingAzure.apiKey,
     }
     : existingAzure;
+  const newapi = config.newapi !== undefined
+    ? {
+      baseUrl: config.newapi.baseUrl !== undefined
+        ? normalizeNewapiBaseUrl(config.newapi.baseUrl)
+        : existingNewapi.baseUrl,
+      apiKey: config.newapi.apiKey !== undefined ? config.newapi.apiKey : existingNewapi.apiKey,
+    }
+    : existingNewapi;
   const harnesses = config.harnesses !== undefined
     ? config.harnesses
     : normalizeHarnessMap(existing.harnesses);
@@ -268,11 +300,13 @@ export async function writeGlobalConfig(home, config) {
     ssoAccountId,
     provider,
     azure,
+    newapi,
     harnesses,
   };
   const hasLiteralKey = (payload.apiKey && payload.apiKey !== FIREWORKS_API_KEY_ENV_REF && payload.apiKey !== FIREWORKS_API_KEY_KEYCHAIN_REF)
     || (payload.anthropicApiKey && payload.anthropicApiKey !== ANTHROPIC_API_KEY_ENV_REF)
-    || (payload.azure.apiKey && !isAzureApiKeyEnvRef(payload.azure.apiKey));
+    || (payload.azure.apiKey && !isAzureApiKeyEnvRef(payload.azure.apiKey))
+    || Boolean(payload.newapi.apiKey);
   await writeJson(filePath, payload, { mode: hasLiteralKey ? 0o600 : undefined });
   return payload;
 }
@@ -281,12 +315,14 @@ export async function writeGlobalConfig(home, config) {
  * @param {string} home
  * @param {string} harnessId
  * @param {boolean} enabled
- * @param {"fireworks"|"azure"|""} [provider]
+ * @param {"fireworks"|"azure"|"newapi"|""} [provider]
  */
 export async function setHarnessEnabled(home, harnessId, enabled, provider = "") {
   const patch = {
     enabled,
-    ...(provider === "fireworks" || provider === "azure" ? { provider } : {}),
+    ...(provider === "fireworks" || provider === "azure" || provider === "newapi"
+      ? { provider }
+      : {}),
   };
   await setHarnessState(home, harnessId, patch);
 }

@@ -6,19 +6,24 @@ import {
   assertAzureApiKey,
   normalizeAzureBaseUrl,
 } from "../../fireworks/azure-core.mjs";
+import {
+  MISSING_NEWAPI_BASE_URL_MESSAGE,
+  assertNewapiApiKey,
+  normalizeNewapiBaseUrl,
+} from "../../gateway/newapi-core.mjs";
 import { readGlobalConfig, writeGlobalConfig } from "../../config/global-config.mjs";
 import { isAnthropicShapedKey } from "../../firerouter/core.mjs";
 import { accent } from "../../ui.mjs";
 import { printNote, printSuccess } from "../messages.mjs";
 /**
  * `fireconnect configure` sets the non-Fireworks-key globals: the provider
- * (Fireworks vs a Microsoft Azure AI Foundry endpoint) and the Anthropic key
- * for FireRouter mode.
+ * (Fireworks, a Microsoft Azure AI Foundry endpoint, or a self-hosted new-api
+ * gateway) and the Anthropic key for FireRouter mode.
  *
  * It does NOT set the Fireworks API key (use `fireconnect login`) and does NOT
  * register harnesses (enable one with `fireconnect <harness>`). In this
- * command `--api-key` is the *Azure* endpoint key and is only accepted with
- * `--provider azure`.
+ * command `--api-key` is the *gateway* endpoint key and is only accepted with
+ * `--provider azure` or `--provider newapi`.
  *
  * @param {import("../../harness/types.mjs").HarnessContext} ctx
  */
@@ -29,16 +34,17 @@ export async function runConfigureCommand(ctx) {
   }
 
   const provider = ctx.provider?.trim() ?? "";
-  if (provider && provider !== "azure" && provider !== "fireworks") {
-    throw new Error("--provider must be one of: fireworks, azure");
+  if (provider && provider !== "azure" && provider !== "fireworks" && provider !== "newapi") {
+    throw new Error("--provider must be one of: fireworks, azure, newapi");
   }
 
-  // `--api-key` here is the Azure endpoint key, not the Fireworks key.
-  if (ctx.apiKeyFromFlag && provider !== "azure") {
+  // `--api-key` here is the gateway endpoint key (Azure or new-api), not the
+  // Fireworks key.
+  if (ctx.apiKeyFromFlag && provider !== "azure" && provider !== "newapi") {
     throw new Error(
       "configure doesn't set the Fireworks API key — run `fireconnect login` "
         + "(or `fireconnect login --with-token` for CI). In configure, --api-key is the "
-        + "Azure endpoint key and requires --provider azure.",
+        + "Azure or new-api endpoint key and requires --provider azure or --provider newapi.",
     );
   }
 
@@ -80,6 +86,18 @@ export async function runConfigureCommand(ctx) {
     assertAzureApiKey(azureApiKey);
     update.provider = "azure";
     update.azure = { baseUrl, apiKey: azureApiKey };
+  } else if (provider === "newapi") {
+    const baseUrl = normalizeNewapiBaseUrl(
+      ctx.baseUrlFromFlag ? ctx.baseUrl : existingConfig.newapi.baseUrl,
+    );
+    if (!baseUrl) {
+      throw new Error(MISSING_NEWAPI_BASE_URL_MESSAGE);
+    }
+    const apiKey = assertNewapiApiKey(
+      ctx.apiKeyFromFlag ? ctx.apiKey : existingConfig.newapi.apiKey,
+    );
+    update.provider = "newapi";
+    update.newapi = { baseUrl, apiKey };
   } else if (provider === "fireworks") {
     update.provider = "fireworks";
   }
@@ -92,6 +110,8 @@ export async function runConfigureCommand(ctx) {
   }
   if (update.provider === "azure") {
     printSuccess("Configured Fireworks on Microsoft Foundry provider.");
+  } else if (update.provider === "newapi") {
+    printSuccess(`Configured new-api gateway at ${update.newapi.baseUrl}.`);
   } else if (update.provider === "fireworks") {
     printNote("Set provider to Fireworks (default).");
   }
