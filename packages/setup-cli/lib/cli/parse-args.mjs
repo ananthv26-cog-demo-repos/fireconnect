@@ -6,7 +6,7 @@ import { parseDemoArgs, findDemoInvocation } from "../demo/parse-demo-args.mjs";
 import { withSuggestion } from "../ui.mjs";
 
 const GLOBAL_COMMANDS = new Set([
-  "login", "logout", "status", "model", "configure", "uninstall", "upgrade",
+  "login", "logout", "status", "doctor", "model", "configure", "uninstall", "upgrade",
   "help", "key", "banner", "finalize-install",
 ]);
 // `key export` is internal plumbing (apiKeyHelper + shell hooks), not a

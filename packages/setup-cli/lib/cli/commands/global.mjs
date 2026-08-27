@@ -319,6 +319,16 @@ export function printHelp(topic = "") {
         OPT_HOME,
       ]),
     ),
+    doctor: helpLines(
+      `Usage: ${CLI_NAME} doctor [options]`,
+      "",
+      "Report Node/platform, CLI version, key storage and whether a key resolves, and each configured harness's on/off state. Exits non-zero when no key resolves.",
+      "",
+      optBlock("Options", [
+        ["--json", "Machine-readable JSON output."],
+        OPT_HOME,
+      ]),
+    ),
     configure: helpLines(
       `Usage: ${CLI_NAME} configure [options]`,
       "",
@@ -379,6 +389,7 @@ export function printHelp(topic = "") {
       ["login", "Sign in to Fireworks."],
       ["logout", "Clear stored credentials."],
       ["status", "Show sign-in state, machine environment, and key storage."],
+      ["doctor", "Run setup diagnostics in one report."],
       ["model list", "Browse serverless models."],
       ["configure", "Set provider and Anthropic key."],
       ["upgrade", "Update FireConnect."],
@@ -760,6 +771,12 @@ export async function runGlobalCommand(parsed) {
   if (command === "status") {
     const { runStatusCommand } = await import("./status.mjs");
     await runStatusCommand(ctx);
+    return;
+  }
+
+  if (command === "doctor") {
+    const { runDoctorCommand } = await import("./doctor.mjs");
+    await runDoctorCommand(ctx);
     return;
   }
 
