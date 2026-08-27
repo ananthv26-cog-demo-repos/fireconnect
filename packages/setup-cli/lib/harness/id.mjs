@@ -12,6 +12,17 @@ export const HARNESS = Object.freeze({
 
 export const HARNESSES = Object.freeze(Object.values(HARNESS));
 
+/** Human-readable product name each harness reports as request attribution. */
+export const HARNESS_TITLES = Object.freeze({
+  [HARNESS.CLAUDE]: "Claude Code",
+  [HARNESS.OPENCODE]: "OpenCode",
+  [HARNESS.CODEX]: "Codex",
+  [HARNESS.PI]: "Pi",
+  [HARNESS.CURSOR]: "Cursor",
+  [HARNESS.VSCODE]: "VS Code Chat",
+  [HARNESS.DEEPSEEK]: "DeepSeek",
+});
+
 /** Codex, OpenCode, Pi, and DeepSeek Harness — file-based configs (literal or legacy env ref). */
 export const FILE_CONFIG_HARNESS_IDS = Object.freeze([
   HARNESS.CODEX,
