@@ -356,8 +356,8 @@ export function printHelp(topic = "") {
       `Usage: ${CLI_NAME} off [options]`,
       "",
       "Restore every connected harness's pre-FireConnect config in one command.",
-      "FireConnect stays installed and signed in, and the per-harness backups are",
-      `kept — run \`${CLI_NAME} <harness>\` to reconnect. Use \`${CLI_NAME} uninstall\``,
+      `FireConnect stays installed and signed in — run \`${CLI_NAME} <harness>\` to`,
+      `reconnect without another login or mapping wizard. Use \`${CLI_NAME} uninstall\``,
       "to remove FireConnect itself.",
       "",
       optBlock("Options", [
@@ -762,10 +762,11 @@ async function restoreHarness(ctx, home, harnessId, force, { quiet = false } = {
 
 /**
  * `fireconnect off`: restore every connected harness in one command, and stop
- * there — FireConnect stays installed, the stored key stays put, and the
- * per-harness backups stay on disk, so `fireconnect <harness>` reconnects
- * without another login or mapping wizard. `uninstall` is the destructive
- * sibling: same restore pass, then it removes FireConnect itself.
+ * there — FireConnect stays installed and the stored key and mapping stay put,
+ * so `fireconnect <harness>` reconnects without another login or mapping
+ * wizard. (Each adapter consumes its own snapshot as it restores; the next `on`
+ * takes a fresh one.) `uninstall` is the destructive sibling: same restore
+ * pass, then it removes FireConnect itself.
  *
  * Interactive (TTY, no --force): Cursor/VS Code get their own "quit the IDE"
  * wait via `prepareOff`. Non-interactive (no TTY, --force, or --json) restores

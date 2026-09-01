@@ -694,12 +694,12 @@ only on success. `--paste` skips the chooser; `--with-token` reads from stdin (C
 replacing the key — `--force` skips that confirmation for key rotation.
 
 `off` is `<harness> off` for everything at once: it restores each connected harness's
-pre-FireConnect config and stops there — FireConnect stays installed, the stored key stays put,
-and the per-harness backups stay on disk, so `fireconnect claude` reconnects without another
-login or mapping wizard. Harnesses that were never connected are skipped, so re-running it is a
-no-op. `--json` lists what was restored (CI), `--force` skips waiting for Cursor / VS Code to
-quit, and a harness that fails to restore exits non-zero with nothing removed. `uninstall` runs
-the same restore pass and then deletes FireConnect.
+pre-FireConnect config and stops there — FireConnect stays installed and the stored key and
+mapping stay put, so `fireconnect claude` reconnects without another login or mapping wizard.
+Harnesses that were never connected are skipped, so re-running it is a no-op. `--json` lists
+what was restored (CI), `--force` skips waiting for Cursor / VS Code to quit, and a harness
+that fails to restore exits non-zero with nothing removed. `uninstall` runs the same restore
+pass and then deletes FireConnect.
 
 `logout` removes the local key and offers to revoke the machine key server-side — `--revoke`
 skips the question and revokes. You don't have to start with `login` — `fireconnect claude`
