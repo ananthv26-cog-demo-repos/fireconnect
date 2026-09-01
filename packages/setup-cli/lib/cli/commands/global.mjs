@@ -264,6 +264,7 @@ export function mainCommandsHelp() {
     "",
     cmdBlock("Other", [
       ["status", "Sign-in state and key storage."],
+      ["off", "Disconnect every harness at once."],
       ["configure", "Provider and Anthropic key."],
       ["upgrade", "Update FireConnect."],
       ["help", "Full command reference."],
@@ -351,6 +352,20 @@ export function printHelp(topic = "") {
         OPT_HOME,
       ]),
     ),
+    off: helpLines(
+      `Usage: ${CLI_NAME} off [options]`,
+      "",
+      "Restore every connected harness's pre-FireConnect config in one command.",
+      `FireConnect stays installed and signed in — run \`${CLI_NAME} <harness>\` to`,
+      `reconnect without another login or mapping wizard. Use \`${CLI_NAME} uninstall\``,
+      "to remove FireConnect itself.",
+      "",
+      optBlock("Options", [
+        ["--force", "Restore without waiting for Cursor/VS Code to quit."],
+        ["--json", "Machine-readable JSON output."],
+        OPT_HOME,
+      ]),
+    ),
     configure: helpLines(
       `Usage: ${CLI_NAME} configure [options]`,
       "",
@@ -413,6 +428,7 @@ export function printHelp(topic = "") {
       ["logout", "Clear stored credentials."],
       ["status", "Show sign-in state, machine environment, and key storage."],
       ["model list", "Browse serverless models."],
+      ["off", "Restore every connected harness (keeps FireConnect)."],
       ["configure", "Set provider and Anthropic key."],
       ["upgrade", "Update FireConnect."],
       ["uninstall", "Remove FireConnect."],
@@ -664,10 +680,10 @@ async function removePath(pathToRemove) {
 }
 
 /**
- * Which harnesses uninstall must restore: the ones that are actually on, and
- * nothing else. A harness FireConnect never turned on has nothing to restore, so
- * listing it would only add "wasn't connected" noise to the checklist and run a
- * no-op `off`.
+ * Which harnesses `uninstall` and the global `off` must restore: the ones that
+ * are actually on, and nothing else. A harness FireConnect never turned on has
+ * nothing to restore, so listing it would only add "wasn't connected" noise to
+ * the checklist and run a no-op `off`.
  *
  * "On" is decided by `isHarnessRouted` — the same check `<harness> off` uses to
  * pick restore-vs-strip. It reads the harness's own config via `providerStatus`
@@ -742,6 +758,117 @@ async function restoreHarness(ctx, home, harnessId, force, { quiet = false } = {
       error: { harnessId, label: adapter.label, message: error.message },
     };
   }
+}
+
+/**
+ * `fireconnect off`: restore every connected harness in one command, and stop
+ * there — FireConnect stays installed and the stored key and mapping stay put,
+ * so `fireconnect <harness>` reconnects without another login or mapping
+ * wizard. (Each adapter consumes its own snapshot as it restores; the next `on`
+ * takes a fresh one.) `uninstall` is the destructive sibling: same restore
+ * pass, then it removes FireConnect itself.
+ *
+ * Interactive (TTY, no --force): Cursor/VS Code get their own "quit the IDE"
+ * wait via `prepareOff`. Non-interactive (no TTY, --force, or --json) restores
+ * without waiting, matching `uninstall`'s CI behavior.
+ *
+ * @param {import("../../harness/types.mjs").HarnessContext} ctx
+ */
+export async function runOffCommand(ctx) {
+  const home = ctx.home || process.env.HOME || "";
+  if (!home) {
+    throw new Error("HOME is not set; pass --home or set HOME");
+  }
+
+  const harnessIds = await discoverHarnessesToRestore(ctx, home);
+  const interactive = Boolean(process.stdin.isTTY) && !ctx.force && !ctx.json;
+
+  /** @type {{ id: string, label: string, outcome: string }[]} */
+  const results = [];
+  /** @type {{ harnessId: string, label: string, message: string }[]} */
+  const offErrors = [];
+
+  if (!ctx.json && harnessIds.length > 0) {
+    console.log("");
+    console.log(`  Disconnecting ${accent("FireConnect")}`);
+    console.log("");
+  }
+
+  // Pad labels so the ✓ column lines up regardless of name length.
+  const width = harnessIds.length > 0
+    ? Math.max(...harnessIds.map((id) => getHarness(id).label.length))
+    : 0;
+
+  for (const harnessId of harnessIds) {
+    const adapter = getHarness(harnessId);
+    // `quiet`: this command prints one checklist plus a single restart
+    // reminder, so the harness's own restored/restart lines would duplicate it.
+    const result = await restoreHarness(ctx, home, harnessId, !interactive, { quiet: true });
+    if (result.ok) {
+      results.push({ id: harnessId, label: adapter.label, outcome: result.outcome });
+      if (!ctx.json) {
+        const touched = result.outcome === "restored" || result.outcome === "stripped";
+        console.log(`    ${checkGlyph()} ${adapter.label.padEnd(width)}  ${touched ? "restored" : "wasn't connected"}`);
+      }
+    } else {
+      offErrors.push(result.error);
+      if (!ctx.json) {
+        console.log(`    ${red(symbols.fail)} ${adapter.label.padEnd(width)}  could not be restored — ${result.error.message}`);
+      }
+    }
+    await pace(interactive);
+  }
+
+  if (ctx.json) {
+    console.log(JSON.stringify({
+      restored: results.filter((r) => r.outcome !== "none").map((r) => r.id),
+      harnesses: results,
+      failures: offErrors.map(({ harnessId, message }) => ({ id: harnessId, message })),
+    }, null, 2));
+  } else {
+    printOffSummary(results, offErrors);
+  }
+
+  if (offErrors.length > 0) {
+    process.exitCode = 1;
+  }
+}
+
+/**
+ * Closing lines for `fireconnect off`. The point users need is that this is
+ * reversible and nothing was removed — so say what came back, what to restart,
+ * and how to reconnect.
+ * @param {{ id: string, label: string, outcome: string }[]} results
+ * @param {{ harnessId: string, label: string, message: string }[]} offErrors
+ */
+function printOffSummary(results, offErrors) {
+  const restoredLabels = results
+    .filter((r) => r.outcome === "restored" || r.outcome === "stripped")
+    .map((r) => r.label);
+
+  console.log("");
+  if (restoredLabels.length > 0) {
+    console.log(`  Your original settings are back in ${restoredLabels.join(", ")}.`);
+    console.log("  Restart anything still open to pick them up.");
+  } else if (offErrors.length === 0) {
+    console.log("  No harness is routed through Fireworks — nothing to restore.");
+  }
+
+  if (offErrors.length > 0) {
+    console.log("");
+    for (const { label, message } of offErrors) {
+      console.error(`  ${label} could not be restored: ${message}`);
+    }
+    console.log(`  Nothing was removed, so it is safe to fix the above and run ${accent(`${CLI_NAME} off`)} again.`);
+    console.log("");
+    return;
+  }
+
+  console.log("");
+  console.log("  FireConnect is still installed and you are still signed in.");
+  console.log(`  Reconnect anytime: ${accent(`${CLI_NAME} <harness>`)} (e.g. ${accent(`${CLI_NAME} claude`)}).`);
+  console.log(`  To remove FireConnect entirely: ${accent(`${CLI_NAME} uninstall`)}.`);
+  console.log("");
 }
 
 /**
@@ -1114,6 +1241,11 @@ export async function runGlobalCommand(parsed) {
 
   if (command === "version") {
     runVersionCommand(ctx);
+    return;
+  }
+
+  if (command === "off") {
+    await runOffCommand(ctx);
     return;
   }
 
